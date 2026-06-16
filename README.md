@@ -103,7 +103,8 @@ then log out and back in:
 sudo usermod -aG lpadmin "$USER"
 ```
 
-When running the MesaFlow print agent with this queue, use:
+When running the MesaFlow print agent with this queue, use
+`-printer-type cups` and the CUPS queue name as `-printer-device`:
 
 ```bash
 /usr/local/bin/print-agent \
@@ -112,6 +113,73 @@ When running the MesaFlow print agent with this queue, use:
   -printer-type cups \
   -printer-device elgin-i8 \
   -poll-interval 5s
+```
+
+## Save Configuration In An Environment File
+
+Store the API token and printer settings in a root-owned environment file. This
+keeps secrets out of shell history and out of this public repository.
+
+```bash
+sudo tee /etc/mesaflow-print-agent.env >/dev/null <<'EOF'
+API_URL=https://your-mesaflow-server.com
+API_TOKEN=YOUR_PRINT_AGENT_TOKEN
+PRINTER_TYPE=cups
+PRINTER_DEVICE=elgin-i8
+POLL_INTERVAL=5s
+EOF
+
+sudo chown root:root /etc/mesaflow-print-agent.env
+sudo chmod 0600 /etc/mesaflow-print-agent.env
+```
+
+Replace `API_URL`, `API_TOKEN`, and `PRINTER_DEVICE` with your actual MesaFlow
+server URL, print-agent token, and CUPS queue name.
+
+## Install As A Systemd Service
+
+Create a systemd unit that reads `/etc/mesaflow-print-agent.env` and starts the
+agent automatically when Ubuntu boots:
+
+```bash
+sudo tee /etc/systemd/system/mesaflow-print-agent.service >/dev/null <<'EOF'
+[Unit]
+Description=MesaFlow Print Agent
+After=network-online.target cups.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/mesaflow-print-agent.env
+ExecStart=/usr/local/bin/print-agent \
+  -api-url ${API_URL} \
+  -api-token ${API_TOKEN} \
+  -printer-type ${PRINTER_TYPE} \
+  -printer-device ${PRINTER_DEVICE} \
+  -poll-interval ${POLL_INTERVAL}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+```
+
+Enable and start the service:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now mesaflow-print-agent
+sudo systemctl status mesaflow-print-agent
+```
+
+`enable --now` starts the service immediately and also makes it start
+automatically after an OS restart.
+
+Follow the logs:
+
+```bash
+journalctl -u mesaflow-print-agent -f
 ```
 
 ## Update An Existing Install
